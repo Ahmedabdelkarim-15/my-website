@@ -10,6 +10,7 @@ const DEST_DIR = path.join(__dirname, '..', 'mobile-web');
 
 const ITEMS = [
   'index.html',
+  'profile.html',
   'order-success.html',
   'manifest.webmanifest',
   'sw.js',

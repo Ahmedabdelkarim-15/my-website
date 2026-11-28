@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="ar" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>حسابي — market.com</title>
+    <meta name="description" content="إدارة حسابك في market.com: تسجيل الدخول، الطلبات، رسائل المتجر، وخدمة العملاء.">
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/profile.css">
+    <link rel="icon" href="/favicon.ico" type="image/x-icon">
+</head>
+<body class="profile-body">
+
+<!-- ====================================================================
+     Top bar: returns to the store and shows the customer session state
+     ==================================================================== -->
+<header class="profile-topbar">
+    <a href="/" class="back-link" rel="noopener">
+        <span class="back-arrow">→</span>
+        <span>العودة للمتجر</span>
+    </a>
+    <div class="brand">
+        <span class="brand-icon">🛒</span>
+        <span class="brand-name">market.com</span>
+    </div>
+    <div class="session-indicator" id="session-indicator">
+        <!-- Filled by profile.js -->
+    </div>
+</header>
+
+<!-- ====================================================================
+     AUTH VIEW (when not logged in)
+     ==================================================================== -->
+<main id="auth-view" class="view-shell">
+    <section class="auth-card">
+        <h1 class="auth-title">
+            <span class="emoji-pill">👤</span>
+            مرحباً بك في حسابك
+        </h1>
+        <p class="auth-subtitle">سجّل دخولك أو أنشئ حساباً جديداً بمجرد رقم موبايلك أو بريدك الإلكتروني — لا حاجة لكلمات سر.</p>
+
+        <div class="mode-switch" role="tablist" aria-label="نوع الحساب">
+            <button class="mode-btn active" data-mode="login" type="button">تسجيل الدخول</button>
+            <button class="mode-btn"        data-mode="signup" type="button">إنشاء حساب جديد</button>
+        </div>
+
+        <div class="channel-tabs" role="tablist" aria-label="قناة التحقق">
+            <button class="channel-tab active" data-channel="phone" type="button">
+                <span class="tab-emoji">📱</span>
+                رقم الموبايل
+            </button>
+            <button class="channel-tab" data-channel="email" type="button">
+                <span class="tab-emoji">✉️</span>
+                البريد الإلكتروني
+            </button>
+        </div>
+
+        <!-- STEP 1: identifier -->
+        <form id="form-identifier" class="auth-form" autocomplete="on" novalidate>
+            <label class="field-label" for="id-input">رقم الموبايل أو البريد الإلكتروني</label>
+            <div class="field-row">
+                <input
+                    id="id-input"
+                    name="identifier"
+                    type="text"
+                    inputmode="tel"
+                    autocomplete="username"
+                    placeholder="مثال: 01012345678 أو you@example.com"
+                    required
+                >
+            </div>
+            <div class="hint" id="id-hint">
+                💡 سنرسل لك رمزاً مكوّناً من 6 أرقام للتحقق. لا نحتاج كلمة سر.
+            </div>
+            <button id="send-otp-btn" class="primary-btn" type="submit">
+                <span class="btn-label">إرسال رمز التحقق</span>
+                <span class="btn-spinner" hidden>جاري الإرسال...</span>
+            </button>
+            <div class="err-line" id="id-error" role="alert" hidden></div>
+        </form>
+
+        <!-- STEP 2: OTP -->
+        <form id="form-otp" class="auth-form" hidden autocomplete="one-time-code">
+            <div class="otp-summary">
+                تم إرسال رمز التحقق إلى
+                <strong id="otp-target"></strong>
+                <span id="otp-channel-icon"></span>
+            </div>
+
+            <label class="field-label">أدخل الرمز المكوّن من 6 أرقام</label>
+            <div class="otp-grid" id="otp-grid">
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code" autofocus>
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code">
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code">
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code">
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code">
+                <input class="otp-cell" type="tel" maxlength="1" inputmode="numeric" pattern="[0-9]" autocomplete="one-time-code">
+            </div>
+
+            <div class="dev-otp-banner" id="dev-otp-banner" hidden>
+                ⚙️ وضع التطوير: الرمز هو
+                <code id="dev-otp-code">——</code>
+            </div>
+
+            <div class="resend-row">
+                <span id="resend-timer">يمكنك إعادة الإرسال خلال <b id="resend-count">30</b> ث</span>
+                <button type="button" id="resend-btn" class="link-btn" hidden>إعادة إرسال الرمز</button>
+            </div>
+
+            <div class="err-line" id="otp-error" role="alert" hidden></div>
+
+            <button id="verify-otp-btn" class="primary-btn" type="submit" disabled>
+                <span class="btn-label">متابعة</span>
+                <span class="btn-spinner" hidden>جاري التحقق...</span>
+            </button>
+            <button type="button" id="back-to-id-btn" class="ghost-btn">← تغيير الرقم أو البريد</button>
+        </form>
+
+        <!-- STEP 3 (signup-only): name -->
+        <form id="form-name" class="auth-form" hidden>
+            <p class="step-summary">خطوة أخيرة — ما اسمك؟</p>
+            <label class="field-label" for="full-name">الاسم الكامل</label>
+            <input id="full-name" type="text" placeholder="مثال: أحمد محمد" minlength="2" maxlength="120" required autocomplete="name">
+            <div class="err-line" id="name-error" role="alert" hidden></div>
+            <button id="finish-btn" class="primary-btn" type="submit">
+                <span class="btn-label">إنشاء الحساب والدخول</span>
+                <span class="btn-spinner" hidden>جاري الإنشاء...</span>
+            </button>
+        </form>
+
+        <p class="legal-line">
+            بمتابعتك فإنك توافق على
+            <a href="/terms">شروط الاستخدام</a>
+            و
+            <a href="/privacy">سياسة الخصوصية</a>
+            لمتجر market.com.
+        </p>
+    </section>
+</main>
+
+<!-- ====================================================================
+     DASHBOARD VIEW (when logged in)
+     ==================================================================== -->
+<main id="dash-view" class="view-shell" hidden>
+    <section class="welcome-card">
+        <div class="avatar" aria-hidden="true">
+            <span id="avatar-letter">؟</span>
+        </div>
+        <div class="welcome-meta">
+            <h1 class="welcome-title">أهلاً، <span id="welcome-name">…</span></h1>
+            <div class="welcome-sub">
+                <span id="welcome-id-icon">📱</span>
+                <span id="welcome-id">…</span>
+                <button class="link-btn inline" id="edit-name-btn" type="button">تعديل الاسم</button>
+                <button class="link-btn inline danger" id="logout-btn" type="button">تسجيل الخروج</button>
+            </div>
+        </div>
+    </section>
+
+    <nav class="dash-tabs" role="tablist" aria-label="أقسام الحساب">
+        <button class="dash-tab active" data-tab="orders" type="button">
+            <span class="tab-emoji">📦</span> طلباتي
+        </button>
+        <button class="dash-tab"        data-tab="messages" type="button">
+            <span class="tab-emoji">💬</span> رسائل المتجر
+            <span class="badge" id="msg-badge" hidden>0</span>
+        </button>
+        <button class="dash-tab"        data-tab="support" type="button">
+            <span class="tab-emoji">🛎️</span> خدمة العملاء
+        </button>
+        <button class="dash-tab"        data-tab="settings" type="button">
+            <span class="tab-emoji">⚙️</span> الإعدادات
+        </button>
+    </nav>
+
+    <!-- ===================== ORDERS TAB ===================== -->
+    <section class="dash-panel active" id="panel-orders" data-panel="orders">
+        <div class="panel-head">
+            <h2>طلباتي <span class="muted" id="orders-count"></span></h2>
+            <button class="ghost-btn small" id="refresh-orders" type="button">↻ تحديث</button>
+        </div>
+        <div id="orders-list" class="orders-list">
+            <div class="empty-state" id="orders-empty">
+                <span class="empty-emoji">🛍️</span>
+                <p>لا توجد طلبات على هذا الحساب بعد.</p>
+                <a class="primary-btn small" href="/">تسوّق الآن</a>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== MESSAGES TAB ===================== -->
+    <section class="dash-panel" id="panel-messages" data-panel="messages">
+        <div class="panel-head">
+            <h2>رسائل المتجر</h2>
+        </div>
+        <div id="messages-list" class="messages-list">
+            <div class="empty-state">
+                <span class="empty-emoji">📭</span>
+                <p>لا توجد رسائل حالياً.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== SUPPORT TAB ===================== -->
+    <section class="dash-panel" id="panel-support" data-panel="support">
+        <div class="panel-head">
+            <h2>تواصل مع خدمة العملاء</h2>
+        </div>
+
+        <div class="support-grid">
+            <div class="support-quick">
+                <h3>طرق التواصل السريعة</h3>
+                <ul class="kv-list">
+                    <li>
+                        <span class="kv-key">📞 واتساب الطلبات</span>
+                        <a class="kv-val link" target="_blank" rel="noopener noreferrer" href="https://wa.me/201143950895">201143950895</a>
+                    </li>
+                    <li>
+                        <span class="kv-key">⏰ مواعيد الدعم</span>
+                        <span class="kv-val">يومياً من 9 ص إلى 11 م</span>
+                    </li>
+                    <li>
+                        <span class="kv-key">🚚 نطاق التوصيل</span>
+                        <span class="kv-val">القاهرة والجيزة</span>
+                    </li>
+                </ul>
+            </div>
+
+            <form id="support-form" class="support-form">
+                <div class="form-row">
+                    <label for="ticket-subject">موضوع الرسالة</label>
+                    <input id="ticket-subject" type="text" maxlength="200" placeholder="مثال: تأخّر في توصيل طلب #ORD-..." required>
+                </div>
+                <div class="form-row">
+                    <label for="ticket-message">رسالتك</label>
+                    <textarea id="ticket-message" rows="5" maxlength="2000" placeholder="اشرح المشكلة أو الطلب بوضوح حتى نتمكن من مساعدتك بسرعة..." required></textarea>
+                    <div class="counter"><span id="ticket-counter">0</span> / 2000</div>
+                </div>
+                <button id="ticket-submit" class="primary-btn" type="submit">
+                    <span class="btn-label">إرسال إلى خدمة العملاء</span>
+                    <span class="btn-spinner" hidden>جاري الإرسال...</span>
+                </button>
+                <div class="success-line" id="ticket-success" role="status" hidden></div>
+                <div class="err-line"    id="ticket-error"   role="alert"  hidden></div>
+            </form>
+        </div>
+
+        <h3 class="sub-h">تذاكري السابقة</h3>
+        <div id="tickets-list" class="tickets-list">
+            <div class="empty-state small">
+                <span class="empty-emoji">📋</span>
+                <p>لم تفتح أي تذكرة بعد.</p>
+            </div>
+        </div>
+    </section>
+
+    <!-- ===================== SETTINGS TAB ===================== -->
+    <section class="dash-panel" id="panel-settings" data-panel="settings">
+        <div class="panel-head">
+            <h2>الإعدادات</h2>
+        </div>
+
+        <form id="settings-form" class="settings-form">
+            <div class="form-row">
+                <label for="settings-name">الاسم الظاهر</label>
+                <input id="settings-name" type="text" minlength="2" maxlength="120" required>
+            </div>
+
+            <div class="form-row">
+                <label>
+                    ربط حسابك على تيليجرام
+                    <span class="hint-inline">حتى يصلك رمز التحقق فوراً عند الدخول بهاتفك.</span>
+                </label>
+                <div class="tg-link-row">
+                    <input id="settings-telegram" type="text" placeholder="مثال: 123456789 أو -100..." inputmode="numeric">
+                    <button class="primary-btn small" type="button" id="save-settings-btn">
+                        <span class="btn-label">حفظ</span>
+                        <span class="btn-spinner" hidden>جاري الحفظ...</span>
+                    </button>
+                </div>
+                <div class="hint">
+                    لمعرفة معرّفك على تيليجرام، ابحث عن <b>@userinfobot</b> من داخل تيليجرام وأرسل له أي رسالة — سيرسل لك رقمك.
+                </div>
+            </div>
+
+            <div class="success-line" id="settings-success" role="status" hidden></div>
+            <div class="err-line"    id="settings-error"   role="alert"  hidden></div>
+
+            <button class="ghost-btn danger" id="logout-btn-2" type="button">تسجيل الخروج من هذا الحساب</button>
+        </form>
+    </section>
+</main>
+
+<!-- ====================================================================
+     Toast / notification
+     ==================================================================== -->
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+<noscript>
+    <div class="noscript-banner">يجب تفعيل JavaScript لاستخدام حسابك.</div>
+</noscript>
+
+<script src="/js/profile.js" defer></script>
+</body>
+</html>

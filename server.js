@@ -409,6 +409,299 @@ app.patch('/api/admin/orders/:orderNumber', requireAdmin, async (req, res) => {
     }
 });
 
+// ====================================================================
+// Customer Profile & OTP Auth Additions
+// ====================================================================
+const customerService     = require('./services/customer');
+const customerNotify      = require('./services/notifications');
+
+const CUSTOMER_JWT_SECRET = (process.env.CUSTOMER_JWT_SECRET && process.env.CUSTOMER_JWT_SECRET.length >= 32)
+    ? process.env.CUSTOMER_JWT_SECRET
+    : (process.env.ADMIN_JWT_SECRET || 'fallback_dev_only_customer_jwt_secret_change_me_now_1234567890');
+
+function isValidEmail(s)   { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim()); }
+function isValidPhone(s)   { return /^[\d+\s\-()]{8,20}$/.test(String(s).trim()); }
+
+function normalizeIdentifier(type, raw) {
+    const v = String(raw || '').trim();
+    if (type === 'email') return v.toLowerCase();
+    if (type === 'phone') return v.replace(/\s|-/g, '');
+    return v;
+}
+
+function generateOtpCode() {
+    return String(Math.floor(100000 + Math.random() * 900000));
+}
+
+function requireCustomer(req, res, next) {
+    const header = req.headers.authorization;
+    if (!header || !header.startsWith('Bearer ')) {
+        return res.status(401).json({ success: false, message: 'يجب تسجيل الدخول أولاً' });
+    }
+    const token = header.slice(7);
+    try {
+        const decoded = jwt.verify(token, CUSTOMER_JWT_SECRET, { algorithms: ['HS256'] });
+        if (decoded.kind !== 'customer') {
+            return res.status(403).json({ success: false, message: 'رمز غير صالح لهذا الحساب' });
+        }
+        req.customer = decoded;
+        next();
+    } catch (err) {
+        return res.status(401).json({ success: false, message: 'انتهت صلاحية الجلسة، يرجى إعادة تسجيل الدخول' });
+    }
+}
+
+app.post('/api/auth/send-otp', rateLimit(300000, 8), async (req, res) => {
+    try {
+        const { identifier_type, identifier, purpose } = req.body || {};
+
+        if (!['phone', 'email'].includes(identifier_type)) {
+            return res.status(400).json({ success: false, message: 'نوع المعرّف غير صالح (phone أو email)' });
+        }
+        const value = normalizeIdentifier(identifier_type, identifier);
+        if (identifier_type === 'email' && !isValidEmail(value)) {
+            return res.status(400).json({ success: false, message: 'صيغة البريد الإلكتروني غير صحيحة' });
+        }
+        if (identifier_type === 'phone' && !isValidPhone(value)) {
+            return res.status(400).json({ success: false, message: 'صيغة رقم الهاتف غير صحيحة' });
+        }
+        if (!['signup', 'login', 'reset'].includes(purpose)) {
+            return res.status(400).json({ success: false, message: 'نوع العملية غير صالح' });
+        }
+
+        const existing = await customerService.findActiveOtp({ identifier: value, purpose });
+        if (existing) {
+            return res.status(429).json({
+                success: false,
+                message: 'تم إرسال رمز سابق قبل قليل، يرجى الانتظار حتى انتهاء صلاحيته أو استخدام نفس الرمز'
+            });
+        }
+
+        let telegram_chat_id = null;
+        const existingCustomer = await customerService.findCustomerByIdentifier(value);
+        if (existingCustomer?.telegram_chat_id) telegram_chat_id = existingCustomer.telegram_chat_id;
+
+        const code = generateOtpCode();
+        await customerService.createOtp({ identifier: value, code, purpose });
+
+        const delivery = await customerNotify.sendOtp({
+            identifier: value,
+            identifier_type,
+            code,
+            purpose,
+            telegram_chat_id
+        });
+
+        const masked = identifier_type === 'email'
+            ? value.replace(/(^.)(.*)(@.*)/, '$1***$3')
+            : value.replace(/(.{4})(.*)(.{2})/, '$1****$3');
+
+        res.json({
+            success: true,
+            message: 'تم إرسال رمز التحقق',
+            identifier_type,
+            identifier_masked: masked,
+            delivered_to: delivery.deliveredTo,
+            ttl_minutes: 10,
+            dev_otp: delivery.dev
+        });
+    } catch (err) {
+        console.error('❌ [auth/send-otp]', err);
+        res.status(500).json({ success: false, message: 'حدث خطأ أثناء إرسال الرمز' });
+    }
+});
+
+app.post('/api/auth/verify-otp', rateLimit(60000, 20), async (req, res) => {
+    try {
+        const { identifier_type, identifier, code, purpose, full_name } = req.body || {};
+        if (!['phone','email'].includes(identifier_type)) {
+            return res.status(400).json({ success: false, message: 'نوع المعرّف غير صالح' });
+        }
+        const value = normalizeIdentifier(identifier_type, identifier);
+        if (!['signup','login','reset'].includes(purpose)) {
+            return res.status(400).json({ success: false, message: 'نوع العملية غير صالح' });
+        }
+        const codeStr = String(code || '').trim();
+        if (!/^\d{4,8}$/.test(codeStr)) {
+            return res.status(400).json({ success: false, message: 'صيغة الرمز غير صحيحة' });
+        }
+
+        const otp = await customerService.findActiveOtp({ identifier: value, purpose });
+        if (!otp) {
+            return res.status(400).json({ success: false, message: 'الرمز منتهي أو غير موجود، اطلب رمزاً جديداً' });
+        }
+        if (otp.attempts >= 5) {
+            await customerService.consumeOtp(otp.id);
+            return res.status(429).json({ success: false, message: 'تم تجاوز عدد المحاولات، اطلب رمزاً جديداً' });
+        }
+
+        if (otp.code !== codeStr) {
+            try { await customerService.consumeOtp(otp.id); } catch (_) {}
+            return res.status(401).json({ success: false, message: 'الرمز غير صحيح' });
+        }
+
+        await customerService.consumeOtp(otp.id);
+
+        let customer = await customerService.findCustomerByIdentifier(value);
+
+        if (purpose === 'signup') {
+            if (customer) {
+                return res.status(409).json({ success: false, message: 'هذا الحساب مسجّل مسبقاً، يمكنك تسجيل الدخول مباشرة' });
+            }
+            const name = String(full_name || '').trim();
+            if (name.length < 2 || name.length > 120) {
+                return res.status(400).json({ success: false, message: 'الاسم مطلوب (2-120 حرفاً)' });
+            }
+            customer = await customerService.createCustomer({
+                full_name: name,
+                identifier_type,
+                identifier: value
+            });
+        } else {
+            if (!customer) {
+                return res.status(404).json({ success: false, message: 'لا يوجد حساب مرتبط بهذا المعرّف، أنشئ حساباً جديداً أولاً' });
+            }
+            if (typeof full_name === 'string' && full_name.trim().length >= 2 && full_name.trim() !== customer.full_name) {
+                customer = await customerService.updateCustomer(customer.id, { full_name: full_name.trim() });
+            }
+        }
+
+        await customerService.touchLastSeen(customer.id);
+
+        const token = jwt.sign(
+            { kind: 'customer', id: customer.id, identifier: customer.identifier },
+            CUSTOMER_JWT_SECRET,
+            { algorithm: 'HS256', expiresIn: '30d' }
+        );
+
+        res.json({
+            success: true,
+            message: purpose === 'signup' ? 'تم إنشاء الحساب بنجاح' : 'تم تسجيل الدخول بنجاح',
+            token,
+            customer: {
+                id: customer.id,
+                full_name: customer.full_name,
+                identifier: customer.identifier,
+                identifier_type: customer.identifier_type,
+                telegram_chat_id: customer.telegram_chat_id
+            }
+        });
+    } catch (err) {
+        console.error('❌ [auth/verify-otp]', err);
+        res.status(500).json({ success: false, message: 'حدث خطأ أثناء التحقق من الرمز' });
+    }
+});
+
+app.get('/api/profile/me', requireCustomer, async (req, res) => {
+    try {
+        const customer = await customerService.findCustomerById(req.customer.id);
+        if (!customer) return res.status(404).json({ success: false, message: 'الحساب غير موجود' });
+        await customerService.touchLastSeen(customer.id);
+        res.json({ success: true, customer: {
+            id: customer.id,
+            full_name: customer.full_name,
+            identifier: customer.identifier,
+            identifier_type: customer.identifier_type,
+            telegram_chat_id: customer.telegram_chat_id,
+            created_at: customer.created_at,
+            last_seen_at: customer.last_seen_at
+        }});
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.patch('/api/profile/me', requireCustomer, async (req, res) => {
+    try {
+        const patch = {};
+        if (typeof req.body.full_name === 'string') {
+            const v = req.body.full_name.trim();
+            if (v.length < 2 || v.length > 120) {
+                return res.status(400).json({ success: false, message: 'الاسم يجب أن يكون بين 2 و 120 حرفاً' });
+            }
+            patch.full_name = v;
+        }
+        if (typeof req.body.telegram_chat_id === 'string') {
+            const v = req.body.telegram_chat_id.replace(/\s/g, '');
+            if (v && !/^\-?\d{5,20}$/.test(v)) {
+                return res.status(400).json({ success: false, message: 'صيغة معرّف تيليجرام غير صحيحة' });
+            }
+            patch.telegram_chat_id = v || null;
+        }
+        const customer = await customerService.updateCustomer(req.customer.id, patch);
+        res.json({ success: true, customer });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/api/profile/orders', requireCustomer, async (req, res) => {
+    try {
+        const customer = await customerService.findCustomerById(req.customer.id);
+        const result = await supabaseService.getAdminOrders({
+            search: customer.identifier,
+            limit: 50
+        });
+        const orders = (result.orders || []).filter(o => {
+            return o.customer_phone === customer.identifier ||
+                   (o.customer_email && o.customer_email.toLowerCase() === customer.identifier.toLowerCase());
+        });
+        res.json({ success: true, orders, total: orders.length });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/api/profile/messages', requireCustomer, async (req, res) => {
+    try {
+        const msgs = await customerService.listMessagesForCustomer(req.customer.id, 50);
+        res.json({ success: true, messages: msgs, total: msgs.length });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/profile/messages/:id/read', requireCustomer, async (req, res) => {
+    try {
+        await customerService.markMessageRead(req.customer.id, req.params.id);
+        res.json({ success: true });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/profile/support', requireCustomer, async (req, res) => {
+    try {
+        const subject = String(req.body.subject || '').trim();
+        const message = String(req.body.message || '').trim();
+        if (subject.length < 3 || subject.length > 200) {
+            return res.status(400).json({ success: false, message: 'الموضوع يجب أن يكون بين 3 و 200 حرفاً' });
+        }
+        if (message.length < 10 || message.length > 2000) {
+            return res.status(400).json({ success: false, message: 'الرسالة يجب أن تكون بين 10 و 2000 حرفاً' });
+        }
+        const ticket = await customerService.createSupportTicket({
+            customer_id: req.customer.id,
+            subject,
+            message
+        });
+        const customer = await customerService.findCustomerById(req.customer.id);
+        customerNotify.notifyAdminNewTicket({ ticket, customer }).catch(() => {});
+        res.json({ success: true, ticket, message: 'تم استلام رسالتك، سيتواصل معك فريق الدعم قريباً' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/api/profile/support', requireCustomer, async (req, res) => {
+    try {
+        const tickets = await customerService.listSupportTicketsForCustomer(req.customer.id);
+        res.json({ success: true, tickets, total: tickets.length });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // 404 handler for unmatched API routes
 app.all('/api/*', (req, res) => {
     res.status(404).json({ success: false, message: 'Endpoint not found' });
