@@ -1010,36 +1010,37 @@
 
     // توليد رقم الطلب
     const orderNumber = 'MKT-' + Math.floor(100000 + Math.random() * 900000);
-    const orderDate = new Date().toLocaleDateString(I18N.isEn() ? 'en-GB' : 'ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
-
-    // تجهيز كائن الطلب لإرساله للباك إند
-    const orderPayload = {
-      order_number: orderNumber,
-      customer_name: name,
-      customer_phone: phone,
-      customer_address: address,
-      city: 'القاهرة والجيزة',
-      items: cart.map(item => ({
-        id: item.id,
-        title: item.name,
-        price: item.price,
-        quantity: item.qty,
-        size: item.selectedSize || null,
-        color: item.selectedColor || null,
-        image: item.image || null
-      })),
-      subtotal: subtotal,
-      discount: discount,
-      shipping: shipping,
-      grand_total: grandTotal,
-      currency: 'EGP',
-      payment_method: selectedPaymentMethod,
-      payment_gateway: selectedPaymentMethod === 'stripe' ? 'stripe' : (selectedPaymentMethod === 'card' || selectedPaymentMethod === 'wallet' ? 'paymob' : 'cod'),
-      promo_code: activePromoCode ? activePromoCode.code : null,
-      notes: notes
-    };
 
     try {
+      const orderDate = new Date().toLocaleString(I18N.isEn() ? 'en-GB' : 'ar-EG', { dateStyle: 'medium', timeStyle: 'short' });
+
+      // تجهيز كائن الطلب لإرساله للباك إند
+      const orderPayload = {
+        order_number: orderNumber,
+        customer_name: name,
+        customer_phone: phone,
+        customer_address: address,
+        city: 'القاهرة والجيزة',
+        items: cart.map(item => ({
+          id: item.id,
+          title: item.name,
+          price: item.price,
+          quantity: item.qty,
+          size: item.selectedSize || null,
+          color: item.selectedColor || null,
+          image: item.image || null
+        })),
+        subtotal: subtotal,
+        discount: discount,
+        shipping: shipping,
+        grand_total: grandTotal,
+        currency: 'EGP',
+        payment_method: selectedPaymentMethod,
+        payment_gateway: selectedPaymentMethod === 'stripe' ? 'stripe' : (selectedPaymentMethod === 'card' || selectedPaymentMethod === 'wallet' ? 'paymob' : 'cod'),
+        promo_code: activePromoCode ? activePromoCode.code : null,
+        notes: notes
+      };
+
       // 1. الدفع عبر Stripe
       if (selectedPaymentMethod === 'stripe') {
         const res = await fetch(API_BASE + '/api/checkout/stripe', {
@@ -1048,18 +1049,19 @@
           body: JSON.stringify({ order: orderPayload })
         });
         const data = await res.json();
-        if (data.success && data.redirectUrl) {
-          saveOrderToHistory({
-            orderId: orderNumber,
-            date: orderDate,
-            items: [...cart],
-            grandTotal: grandTotal,
-            paymentMethod: 'stripe',
-            status: 'pending'
-          });
-          window.location.href = data.redirectUrl;
-          return;
+        if (!res.ok || !data.success || !data.redirectUrl) {
+          throw new Error((data && data.message) || 'Stripe checkout initialization failed');
         }
+        saveOrderToHistory({
+          orderId: orderNumber,
+          date: orderDate,
+          items: [...cart],
+          grandTotal: grandTotal,
+          paymentMethod: 'stripe',
+          status: 'pending'
+        });
+        window.location.href = data.redirectUrl;
+        return;
       }
 
       // 2. الدفع عبر Paymob (بطاقة أو محفظة)
@@ -1070,18 +1072,19 @@
           body: JSON.stringify({ order: orderPayload, paymentSubtype: selectedPaymentMethod })
         });
         const data = await res.json();
-        if (data.success && (data.redirectUrl || data.iframeUrl)) {
-          saveOrderToHistory({
-            orderId: orderNumber,
-            date: orderDate,
-            items: [...cart],
-            grandTotal: grandTotal,
-            paymentMethod: selectedPaymentMethod,
-            status: 'pending'
-          });
-          window.location.href = data.redirectUrl || data.iframeUrl;
-          return;
+        if (!res.ok || !data.success || !(data.redirectUrl || data.iframeUrl)) {
+          throw new Error((data && data.message) || 'Paymob checkout initialization failed');
         }
+        saveOrderToHistory({
+          orderId: orderNumber,
+          date: orderDate,
+          items: [...cart],
+          grandTotal: grandTotal,
+          paymentMethod: selectedPaymentMethod,
+          status: 'pending'
+        });
+        window.location.href = data.redirectUrl || data.iframeUrl;
+        return;
       }
 
       // 3. الدفع عند الاستلام (COD) أو إنستاباي
@@ -1091,9 +1094,13 @@
         body: JSON.stringify(orderPayload)
       });
       const data = await res.json();
+      if (!res.ok || !data.success) {
+        throw new Error((data && data.message) || 'Order creation failed');
+      }
 
+      const confirmedOrderNum = (data.order && data.order.order_number) || orderNumber;
       saveOrderToHistory({
-        orderId: (data.order && data.order.order_number) || orderNumber,
+        orderId: confirmedOrderNum,
         date: orderDate,
         items: [...cart],
         grandTotal: grandTotal,
@@ -1105,7 +1112,7 @@
       let paymentDesc = selectedPaymentMethod === 'cod' ? I18N.msg.waInvoiceCod() : I18N.msg.waInvoicePaid();
       let msg = I18N.msg.waInvoice({
         storeName: STORE_CONFIG.storeName,
-        orderNumber: orderNumber,
+        orderNumber: confirmedOrderNum,
         grandTotal: grandTotal,
         currency: I18N.cur(),
         paymentDesc: paymentDesc,
@@ -1118,14 +1125,15 @@
       window.open(waUrl, '_blank', 'noopener,noreferrer');
 
       // توجيه لصفحة تأكيد الطلب
-      window.location.href = `/order-success.html?order_id=${orderNumber}&gateway=${selectedPaymentMethod}`;
+      window.location.href = `/order-success.html?order_id=${confirmedOrderNum}&gateway=${selectedPaymentMethod}`;
     } catch (err) {
       console.warn('⚠️ Server checkout failed, falling back to local order flow:', err.message);
 
+      const fallbackDate = new Date().toLocaleDateString(I18N.isEn() ? 'en-GB' : 'ar-EG');
       // Fallback: حفظ الطلب محلياً وفتح الواتساب
       saveOrderToHistory({
         orderId: orderNumber,
-        date: orderDate,
+        date: fallbackDate,
         items: [...cart],
         grandTotal: grandTotal,
         paymentMethod: selectedPaymentMethod,
