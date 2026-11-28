@@ -350,7 +350,7 @@
     img.alt = t(product.name);
     img.onerror = function () {
       this.src = 'data:image/svg+xml,' + encodeURIComponent(
-        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400" fill="%23f3f4f6"><rect width="400" height="400"/><text x="200" y="210" text-anchor="middle" fill="%239ca3af" font-size="28" font-family="sans-serif">market.com</text></svg>'
+        '<svg xmlns="http://www.w3.org/2000/svg" width="400" height="400"><rect width="400" height="400" fill="#eef2f0"/><text x="200" y="210" text-anchor="middle" fill="#4a6358" font-size="28" font-family="sans-serif">market.com</text></svg>'
       );
     };
 

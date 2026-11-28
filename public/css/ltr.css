@@ -46,7 +46,7 @@ html[dir="ltr"] .product-fav-btn {
 }
 html[dir="ltr"] .badge-count {
   left: auto;
-  right: 6px;
+  right: -4px;
 }
 
 /* أيقونة كود الخصم داخل الخانة */

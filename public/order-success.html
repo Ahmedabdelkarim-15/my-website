@@ -7,114 +7,153 @@
     <!-- Fonts & Icons -->
     <link rel="preconnect" href="https://fonts.googleapis.com">
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700&display=swap" rel="stylesheet">
+    <link href="https://fonts.googleapis.com/css2?family=Cairo:wght@400;500;600;700;800;900&family=Plus+Jakarta+Sans:wght@500;600;700;800&display=swap" rel="stylesheet">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.1/css/all.min.css">
     <link rel="stylesheet" href="/css/styles.css">
+    <link rel="stylesheet" href="/css/ltr.css">
     <style>
         .success-page-wrap {
-            min-height: 80vh;
+            min-height: 100vh;
             display: flex;
             align-items: center;
             justify-content: center;
-            padding: 40px 20px;
+            padding: 36px 18px;
+            background:
+                radial-gradient(ellipse 80% 55% at 50% 0%, rgba(13, 107, 78, 0.14) 0%, transparent 70%),
+                radial-gradient(circle at 85% 85%, rgba(217, 119, 6, 0.08) 0%, transparent 50%),
+                var(--clr-bg-base, #f4f7f5);
         }
         .success-card {
-            background: #ffffff;
-            border-radius: 20px;
-            box-shadow: 0 15px 40px rgba(0, 0, 0, 0.08);
-            max-width: 620px;
+            background: rgba(255, 255, 255, 0.92);
+            backdrop-filter: blur(20px);
+            -webkit-backdrop-filter: blur(20px);
+            border-radius: 28px;
+            box-shadow: 0 24px 64px rgba(13, 107, 78, 0.12), 0 8px 24px rgba(0, 0, 0, 0.06);
+            max-width: 640px;
             width: 100%;
-            padding: 40px 32px;
+            padding: 44px 34px;
             text-align: center;
-            border: 1px solid #f1f5f9;
+            border: 1px solid rgba(13, 107, 78, 0.12);
+            position: relative;
+            overflow: hidden;
+            animation: cardSlideUp 0.55s cubic-bezier(0.16, 1, 0.3, 1);
+        }
+        .success-card::before {
+            content: '';
+            position: absolute;
+            top: 0;
+            left: 0;
+            right: 0;
+            height: 5px;
+            background: linear-gradient(90deg, #0d6b4e, #159c72, #d97706);
         }
         .success-icon-wrap {
-            width: 80px;
-            height: 80px;
-            background: #ecfdf5;
-            color: #10b981;
+            width: 88px;
+            height: 88px;
+            background: linear-gradient(135deg, #0d6b4e 0%, #159c72 100%);
+            color: #ffffff;
             border-radius: 50%;
             display: inline-flex;
             align-items: center;
             justify-content: center;
             font-size: 2.5rem;
-            margin-bottom: 20px;
-            box-shadow: 0 8px 24px rgba(16, 185, 129, 0.2);
-            animation: bounceIn 0.6s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+            margin-bottom: 22px;
+            box-shadow: 0 12px 30px rgba(13, 107, 78, 0.30), 0 0 0 10px rgba(16, 185, 129, 0.12);
+            animation: bounceIn 0.65s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+        .success-brand-pill {
+            display: inline-flex;
+            align-items: center;
+            gap: 6px;
+            background: #e6f5ef;
+            color: #0d6b4e;
+            padding: 4px 14px;
+            border-radius: 9999px;
+            font-size: 0.78rem;
+            font-weight: 800;
+            margin-bottom: 14px;
         }
         .success-card h1 {
-            font-size: 1.8rem;
-            font-weight: 800;
-            color: #0f172a;
-            margin-bottom: 8px;
+            font-size: 1.9rem;
+            font-weight: 900;
+            color: #0f1f17;
+            margin-bottom: 10px;
+            letter-spacing: -0.4px;
         }
-        .success-card p {
-            color: #64748b;
-            font-size: 1rem;
-            margin-bottom: 24px;
+        .success-card > p {
+            color: #4a6358;
+            font-size: 0.98rem;
+            margin-bottom: 26px;
+            line-height: 1.75;
         }
         .order-pill-box {
-            background: #f8fafc;
-            border: 1px dashed #cbd5e1;
-            border-radius: 12px;
-            padding: 16px 20px;
+            background: linear-gradient(135deg, #f0faf6 0%, #f9fcfa 100%);
+            border: 1.5px dashed rgba(13, 107, 78, 0.35);
+            border-radius: 16px;
+            padding: 16px 22px;
             display: flex;
             align-items: center;
             justify-content: space-between;
+            gap: 12px;
+            flex-wrap: wrap;
             margin-bottom: 28px;
         }
         .order-pill-label {
             font-size: 0.9rem;
-            color: #64748b;
+            font-weight: 700;
+            color: #4a6358;
         }
         .order-pill-num {
-            font-size: 1.2rem;
-            font-weight: 800;
-            font-family: 'Plus Jakarta Sans', monospace;
-            color: #2563eb;
+            font-size: 1.25rem;
+            font-weight: 900;
+            font-family: 'Plus Jakarta Sans', 'Cairo', monospace;
+            color: #0d6b4e;
+            letter-spacing: 0.5px;
         }
         .success-steps {
-            text-align: right;
-            background: #f8fafc;
-            border-radius: 12px;
-            padding: 20px;
-            margin-bottom: 28px;
+            text-align: start;
+            background: #f8fbf9;
+            border: 1px solid #e2e8e5;
+            border-radius: 18px;
+            padding: 22px;
+            margin-bottom: 30px;
         }
         .step-item {
             display: flex;
             align-items: flex-start;
-            gap: 12px;
-            margin-bottom: 14px;
+            gap: 14px;
+            margin-bottom: 16px;
         }
-        .step-item:last-child {
-            margin-bottom: 0;
-        }
+        .step-item:last-child { margin-bottom: 0; }
         .step-icon {
-            width: 28px;
-            height: 28px;
-            background: #e2e8f0;
-            color: #0f172a;
+            width: 32px;
+            height: 32px;
+            background: #e2e8e5;
+            color: #0f1f17;
             border-radius: 50%;
             display: flex;
             align-items: center;
             justify-content: center;
-            font-size: 0.8rem;
-            font-weight: 700;
+            font-size: 0.85rem;
+            font-weight: 800;
             flex-shrink: 0;
         }
         .step-icon.done {
-            background: #10b981;
+            background: linear-gradient(135deg, #0d6b4e, #10b981);
             color: #fff;
+            box-shadow: 0 4px 12px rgba(16, 185, 129, 0.3);
         }
         .step-text h4 {
-            font-size: 0.95rem;
-            font-weight: 700;
-            color: #1e293b;
+            font-size: 0.96rem;
+            font-weight: 800;
+            color: #0f1f17;
+            margin-bottom: 2px;
         }
         .step-text p {
-            font-size: 0.85rem;
-            color: #64748b;
+            font-size: 0.84rem;
+            color: #4a6358;
             margin: 0;
+            line-height: 1.55;
         }
         .success-actions {
             display: flex;
@@ -123,44 +162,55 @@
             flex-wrap: wrap;
         }
         .btn-home {
-            background: #0f172a;
+            background: linear-gradient(135deg, #094733 0%, #0d6b4e 60%, #159c72 100%);
             color: #fff;
-            padding: 12px 24px;
-            border-radius: 10px;
+            padding: 13px 26px;
+            border-radius: 12px;
             text-decoration: none;
-            font-weight: 700;
+            font-weight: 800;
             font-size: 0.95rem;
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            transition: all 0.2s;
+            box-shadow: 0 8px 24px rgba(13, 107, 78, 0.28);
+            transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         }
         .btn-home:hover {
-            background: #1e293b;
             transform: translateY(-2px);
+            box-shadow: 0 12px 30px rgba(13, 107, 78, 0.38);
         }
         .btn-wa-support {
-            background: #25d366;
+            background: linear-gradient(135deg, #15803d 0%, #25d366 100%);
             color: #fff;
-            padding: 12px 24px;
-            border-radius: 10px;
+            padding: 13px 26px;
+            border-radius: 12px;
             text-decoration: none;
-            font-weight: 700;
+            font-weight: 800;
             font-size: 0.95rem;
             display: inline-flex;
             align-items: center;
             gap: 8px;
-            transition: all 0.2s;
+            box-shadow: 0 8px 24px rgba(37, 211, 102, 0.32);
+            transition: all 0.22s cubic-bezier(0.16, 1, 0.3, 1);
         }
         .btn-wa-support:hover {
-            background: #22bf5b;
             transform: translateY(-2px);
+            box-shadow: 0 12px 30px rgba(37, 211, 102, 0.45);
+        }
+        @keyframes cardSlideUp {
+            from { opacity: 0; transform: translateY(20px) scale(0.98); }
+            to   { opacity: 1; transform: translateY(0) scale(1); }
         }
         @keyframes bounceIn {
             0% { opacity: 0; transform: scale(0.3); }
-            50% { opacity: 1; transform: scale(1.05); }
-            70% { transform: scale(0.9); }
+            55% { opacity: 1; transform: scale(1.08); }
+            75% { transform: scale(0.94); }
             100% { transform: scale(1); }
+        }
+        @media (max-width: 520px) {
+            .success-card { padding: 32px 20px; border-radius: 22px; }
+            .success-card h1 { font-size: 1.55rem; }
+            .btn-home, .btn-wa-support { width: 100%; justify-content: center; }
         }
     </style>
 </head>
@@ -170,12 +220,15 @@
             <div class="success-icon-wrap">
                 <i class="fa-solid fa-check"></i>
             </div>
+            <div>
+                <span class="success-brand-pill"><i class="fa-solid fa-store"></i> market.com</span>
+            </div>
             <h1>تم استلام طلبك بنجاح!</h1>
             <p id="successDesc">شكراً لتسوقك من Market.com. تم إرسال تفاصيل طلبك إلى نظام المتجر وسيتم تجهيزه للشحن فوراً.</p>
 
             <div class="order-pill-box">
                 <span class="order-pill-label">رقم الطلب الخاص بك:</span>
-                <span class="order-pill-num" id="displayOrderNum">#ORD-2026-0001</span>
+                <span class="order-pill-num" id="displayOrderNum" dir="ltr">#ORD-2026-0001</span>
             </div>
 
             <div class="success-steps">
@@ -206,13 +259,14 @@
                 <a href="/" class="btn-home">
                     <i class="fa-solid fa-store"></i> متابعة التسوق
                 </a>
-                <a href="https://wa.me/201143950895" target="_blank" class="btn-wa-support" id="btnWaOrder">
+                <a href="https://wa.me/201143950895" target="_blank" rel="noopener noreferrer" class="btn-wa-support" id="btnWaOrder">
                     <i class="fa-brands fa-whatsapp"></i> تواصل مع الدعم عبر واتساب
                 </a>
             </div>
         </div>
     </div>
 
+    <script src="/js/i18n.js"></script>
     <script>
         (function() {
             const urlParams = new URLSearchParams(window.location.search);
@@ -233,7 +287,6 @@
                 paymentStatusText.textContent = 'تم الدفع بنجاح عبر بوابة Stripe المعتمدة دولياً.';
             }
 
-            // Clear local shopping cart on confirmed order
             try {
                 localStorage.removeItem('market_cart_v2');
                 localStorage.removeItem('market_active_promo');
