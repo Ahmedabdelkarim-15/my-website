@@ -22,8 +22,8 @@ function requireEnvironment(name) {
 const ADMIN_USERNAME = requireEnvironment('ADMIN_USERNAME');
 const ADMIN_PASSWORD = requireEnvironment('ADMIN_PASSWORD');
 const JWT_SECRET = requireEnvironment('ADMIN_JWT_SECRET');
-if (ADMIN_PASSWORD.length < 16) {
-    throw new Error('ADMIN_PASSWORD must contain at least 16 characters');
+if (ADMIN_PASSWORD.length < 12) {
+    throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
 }
 if (JWT_SECRET.length < 32) {
     throw new Error('ADMIN_JWT_SECRET must contain at least 32 characters');
