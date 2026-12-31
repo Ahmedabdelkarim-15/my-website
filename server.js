@@ -45,6 +45,26 @@ const catalogService = require('./services/catalog');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
+app.disable('x-powered-by');
+app.set('trust proxy', process.env.TRUST_PROXY !== undefined ? process.env.TRUST_PROXY : (IS_PRODUCTION ? 1 : false));
+
+// Express-level security headers (applies even when hosted without Cloudflare Pages _headers)
+app.use((req, res, next) => {
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    res.setHeader('X-Frame-Options', 'DENY');
+    res.setHeader('Referrer-Policy', 'strict-origin-when-cross-origin');
+    res.setHeader('Permissions-Policy', 'camera=(), microphone=(), geolocation=()');
+    if (IS_PRODUCTION) {
+        res.setHeader('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+    }
+    next();
+});
+
+// Never cache private/dynamic API responses by default
+app.use('/api', (req, res, next) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+});
 
 // 1. CORS – allow only same-origin and explicit trusted origins
 const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o.trim()).filter(Boolean);
@@ -118,10 +138,22 @@ app.get(['/admin', '/admin/'], (req, res) => {
 });
 
 // 5. Serve static frontend assets
-app.use(express.static(PUBLIC_DIR, { dotfiles: 'deny' }));
+app.use(express.static(PUBLIC_DIR, {
+    dotfiles: 'deny',
+    setHeaders: (res, filePath) => {
+        if (/\.(html|webmanifest)$/i.test(filePath) || /[\\/]sw\.js$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'no-cache, must-revalidate');
+        } else if (/\.(css|js)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=3600, must-revalidate');
+        } else if (/\.(png|jpg|jpeg|webp|svg|ico)$/i.test(filePath)) {
+            res.setHeader('Cache-Control', 'public, max-age=86400, stale-while-revalidate=604800');
+        }
+    }
+}));
 
 // Simple in-memory rate limiter for sensitive endpoints
 const rateLimitStore = new Map();
+const RATE_LIMIT_MAX_KEYS = 10000;
 function rateLimit(windowMs, maxHits) {
     return (req, res, next) => {
         const key = req.ip + ':' + req.path;
@@ -133,6 +165,10 @@ function rateLimit(windowMs, maxHits) {
             }
             entry.hits++;
         } else {
+            if (rateLimitStore.size >= RATE_LIMIT_MAX_KEYS) {
+                const oldestKey = rateLimitStore.keys().next().value;
+                rateLimitStore.delete(oldestKey);
+            }
             rateLimitStore.set(key, { start: now, hits: 1 });
         }
         next();
@@ -168,6 +204,16 @@ function requireAdmin(req, res, next) {
 // ====================================================================
 // Public APIs: Config & Products
 // ====================================================================
+app.get('/api/health', (req, res) => {
+    const healthy = !IS_PRODUCTION || Boolean(supabaseService.isConfigured);
+    res.status(healthy ? 200 : 503).json({
+        ok: healthy,
+        uptime: Math.round(process.uptime()),
+        env: IS_PRODUCTION ? 'production' : 'development',
+        supabase: Boolean(supabaseService.isConfigured)
+    });
+});
+
 app.get('/api/config', (req, res) => {
     res.json({
         stripePublishableKey: process.env.STRIPE_PUBLISHABLE_KEY || '',
@@ -736,7 +782,14 @@ app.get('/api/profile/support', requireCustomer, async (req, res) => {
 // ====================================================================
 // Phase 3: Catalog API & Admin Support/Messages Endpoints
 // ====================================================================
-app.get('/api/products', async (req, res) => {
+let productsCache = { data: null, source: null, expiresAt: 0 };
+function invalidateProductsCache() { productsCache = { data: null, source: null, expiresAt: 0 }; }
+
+app.get('/api/products', rateLimit(60000, 120), async (req, res) => {
+    res.setHeader('Cache-Control', 'public, max-age=60, stale-while-revalidate=300');
+    if (productsCache.data && Date.now() < productsCache.expiresAt) {
+        return res.json({ success: true, products: productsCache.data, source: productsCache.source, cached: true });
+    }
     try {
         if (supabaseService.supabase) {
             const { data, error } = await supabaseService.supabase
@@ -745,10 +798,13 @@ app.get('/api/products', async (req, res) => {
                 .eq('active', true)
                 .order('id', { ascending: true });
             if (!error && Array.isArray(data) && data.length > 0) {
+                productsCache = { data, source: 'supabase', expiresAt: Date.now() + 60000 };
                 return res.json({ success: true, products: data, source: 'supabase' });
             }
         }
-        return res.json({ success: true, products: catalogService.listCatalogProducts(), source: 'catalog' });
+        const fallbackProducts = catalogService.listCatalogProducts();
+        productsCache = { data: fallbackProducts, source: 'catalog', expiresAt: Date.now() + 60000 };
+        return res.json({ success: true, products: fallbackProducts, source: 'catalog' });
     } catch (err) {
         res.status(500).json({ success: false, message: 'تعذر تحميل المنتجات' });
     }
@@ -795,6 +851,7 @@ app.post('/api/admin/products', requireAdmin, async (req, res) => {
             .select()
             .single();
         if (error) throw error;
+        invalidateProductsCache();
         res.status(201).json({ success: true, product: data });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -818,6 +875,7 @@ app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
             .select()
             .single();
         if (error) throw error;
+        invalidateProductsCache();
         res.json({ success: true, product: data });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
@@ -901,10 +959,22 @@ app.get('*', (req, res) => {
     res.sendFile(path.join(PUBLIC_DIR, 'index.html'));
 });
 
+// Global error handler (prevents leaking HTML stack traces on CORS / JSON parse errors)
+app.use((err, req, res, _next) => {
+    if (err && err.message === 'Not allowed by CORS') {
+        return res.status(403).json({ success: false, message: 'غير مصرح بهذا النطاق' });
+    }
+    if (err instanceof SyntaxError && err.status === 400 && 'body' in err) {
+        return res.status(400).json({ success: false, message: 'صيغة JSON غير صالحة' });
+    }
+    console.error('❌ [Unhandled Error]:', err);
+    return res.status(500).json({ success: false, message: 'حدث خطأ داخلي في السيرفر' });
+});
+
 // ====================================================================
 // Start Server
 // ====================================================================
-app.listen(PORT, () => {
+const server = app.listen(PORT, () => {
     console.log(`====================================================`);
     console.log(`🚀 Market.com Server running on: http://localhost:${PORT}`);
     console.log(`👑 Admin Dashboard: http://localhost:${PORT}/admin`);
@@ -915,3 +985,15 @@ app.listen(PORT, () => {
     console.log(`🗄️ Supabase DB: ${supabaseService.isConfigured ? 'Connected' : 'In-Memory Fallback'}`);
     console.log(`====================================================`);
 });
+
+
+// Graceful shutdown & process error guardrails
+function shutdown(signal) {
+    console.log(`\n🛑 [${signal}] Shutting down gracefully...`);
+    server.close(() => process.exit(0));
+    setTimeout(() => process.exit(1), 10000).unref();
+}
+process.on('SIGTERM', () => shutdown('SIGTERM'));
+process.on('SIGINT', () => shutdown('SIGINT'));
+process.on('unhandledRejection', (reason) => console.error('❌ [unhandledRejection]:', reason));
+process.on('uncaughtException', (err) => console.error('❌ [uncaughtException]:', err));
