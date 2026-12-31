@@ -733,6 +733,164 @@ app.get('/api/profile/support', requireCustomer, async (req, res) => {
     }
 });
 
+// ====================================================================
+// Phase 3: Catalog API & Admin Support/Messages Endpoints
+// ====================================================================
+app.get('/api/products', async (req, res) => {
+    try {
+        if (supabaseService.supabase) {
+            const { data, error } = await supabaseService.supabase
+                .from('products')
+                .select('*')
+                .eq('active', true)
+                .order('id', { ascending: true });
+            if (!error && Array.isArray(data) && data.length > 0) {
+                return res.json({ success: true, products: data, source: 'supabase' });
+            }
+        }
+        return res.json({ success: true, products: catalogService.listCatalogProducts(), source: 'catalog' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: 'تعذر تحميل المنتجات' });
+    }
+});
+
+app.get('/api/admin/products', requireAdmin, async (req, res) => {
+    try {
+        if (supabaseService.supabase) {
+            const { data, error } = await supabaseService.supabase
+                .from('products')
+                .select('*')
+                .order('id', { ascending: true });
+            if (!error) return res.json({ success: true, products: data || [] });
+        }
+        res.json({ success: true, products: catalogService.listCatalogProducts(), source: 'catalog' });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/admin/products', requireAdmin, async (req, res) => {
+    try {
+        if (!supabaseService.supabase) {
+            return res.status(503).json({ success: false, message: 'قاعدة البيانات غير مهيأة' });
+        }
+        const { name, category, subcategory, price, original_price, stock, image, badge, specs, active } = req.body || {};
+        if (!name || !category || Number(price) < 0 || !Number.isFinite(Number(price))) {
+            return res.status(400).json({ success: false, message: 'بيانات المنتج غير مكتملة' });
+        }
+        const { data, error } = await supabaseService.supabase
+            .from('products')
+            .insert([{
+                name: String(name).trim(),
+                category: String(category).trim(),
+                subcategory: subcategory ? String(subcategory).trim() : 'all',
+                price: Number(price),
+                original_price: original_price != null ? Number(original_price) : null,
+                stock: Number.isInteger(Number(stock)) ? Math.max(0, Number(stock)) : 10,
+                image: image ? String(image).trim() : '',
+                badge: badge ? String(badge).trim() : '',
+                specs: (specs && typeof specs === 'object') ? specs : {},
+                active: active !== false
+            }])
+            .select()
+            .single();
+        if (error) throw error;
+        res.status(201).json({ success: true, product: data });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.patch('/api/admin/products/:id', requireAdmin, async (req, res) => {
+    try {
+        if (!supabaseService.supabase) {
+            return res.status(503).json({ success: false, message: 'قاعدة البيانات غير مهيأة' });
+        }
+        const allowed = ['name', 'category', 'subcategory', 'price', 'original_price', 'stock', 'image', 'badge', 'specs', 'active'];
+        const patch = { updated_at: new Date().toISOString() };
+        for (const k of allowed) {
+            if (Object.prototype.hasOwnProperty.call(req.body || {}, k)) patch[k] = req.body[k];
+        }
+        const { data, error } = await supabaseService.supabase
+            .from('products')
+            .update(patch)
+            .eq('id', req.params.id)
+            .select()
+            .single();
+        if (error) throw error;
+        res.json({ success: true, product: data });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.get('/api/admin/tickets', requireAdmin, async (req, res) => {
+    try {
+        if (!supabaseService.supabase) {
+            return res.json({ success: true, tickets: [] });
+        }
+        const { data, error } = await supabaseService.supabase
+            .from('support_tickets')
+            .select('*')
+            .order('created_at', { ascending: false })
+            .limit(100);
+        if (error) throw error;
+        res.json({ success: true, tickets: data || [] });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.patch('/api/admin/tickets/:id', requireAdmin, async (req, res) => {
+    try {
+        if (!supabaseService.supabase) {
+            return res.status(503).json({ success: false, message: 'قاعدة البيانات غير مهيأة' });
+        }
+        const { status, admin_reply } = req.body || {};
+        if (status && !['open', 'replied', 'closed'].includes(status)) {
+            return res.status(400).json({ success: false, message: 'حالة التذكرة غير صالحة' });
+        }
+        const patch = { updated_at: new Date().toISOString() };
+        if (status) patch.status = status;
+        if (typeof admin_reply === 'string') {
+            patch.admin_reply = admin_reply.trim();
+            patch.replied_at = new Date().toISOString();
+            if (!status) patch.status = 'replied';
+        }
+        const { data, error } = await supabaseService.supabase
+            .from('support_tickets')
+            .update(patch)
+            .eq('id', req.params.id)
+            .select()
+            .single();
+        if (error) throw error;
+        res.json({ success: true, ticket: data });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+app.post('/api/admin/messages', requireAdmin, async (req, res) => {
+    try {
+        const { customer_id = null, is_broadcast = false, subject, body } = req.body || {};
+        const subj = String(subject || '').trim();
+        const msgBody = String(body || '').trim();
+        if (subj.length < 2 || subj.length > 200 || msgBody.length < 2) {
+            return res.status(400).json({ success: false, message: 'العنوان ونص الرسالة مطلوبان' });
+        }
+        const message = await customerService.createMessage({
+            customer_id: is_broadcast ? null : customer_id,
+            is_broadcast: Boolean(is_broadcast),
+            subject: subj,
+            body: msgBody,
+            sent_by: req.admin?.username || 'admin'
+        });
+        res.status(201).json({ success: true, message });
+    } catch (err) {
+        res.status(500).json({ success: false, message: err.message });
+    }
+});
+
 // 404 handler for unmatched API routes
 app.all('/api/*', (req, res) => {
     res.status(404).json({ success: false, message: 'Endpoint not found' });
