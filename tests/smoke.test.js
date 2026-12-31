@@ -73,3 +73,39 @@ test('stripe.constructWebhookEvent throws when secret missing', () => {
     delete process.env.STRIPE_WEBHOOK_SECRET;
     assert.throws(() => stripe.constructWebhookEvent(Buffer.from('{}'), 'sig'));
 });
+test('security headers and caching rules exist in _headers', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const h = fs.readFileSync(path.join(__dirname, '..', 'public', '_headers'), 'utf8');
+    assert.match(h, /\/api\/\*[\s\S]*Cache-Control:\s*no-store/);
+    assert.match(h, /\/sw\.js[\s\S]*Cache-Control:\s*no-cache/);
+    assert.match(h, /\/\*\.html[\s\S]*Cache-Control:\s*no-cache/);
+});
+
+test('service worker excludes /admin and /api and checks res.ok', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const sw = fs.readFileSync(path.join(__dirname, '..', 'public', 'sw.js'), 'utf8');
+    assert.match(sw, /\/api\//);
+    assert.match(sw, /\/admin/);
+    assert.match(sw, /res\.ok/);
+    assert.match(sw, /MAX_RUNTIME_ENTRIES/);
+});
+
+test('server.js enables hardening, health check, graceful shutdown, and error handler', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const srv = fs.readFileSync(path.join(__dirname, '..', 'server.js'), 'utf8');
+    assert.match(srv, /disable\('x-powered-by'\)/);
+    assert.match(srv, /\/api\/health/);
+    assert.match(srv, /SIGTERM/);
+    assert.match(srv, /RATE_LIMIT_MAX_KEYS/);
+    assert.match(srv, /SyntaxError/);
+});
+
+test('paymob service uses bounded axios timeout', () => {
+    const fs = require('node:fs');
+    const path = require('node:path');
+    const pm = fs.readFileSync(path.join(__dirname, '..', 'services', 'paymob.js'), 'utf8');
+    assert.match(pm, /timeout:\s*10000/);
+});
