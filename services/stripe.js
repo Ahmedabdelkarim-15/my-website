@@ -31,7 +31,10 @@ async function createCheckoutSession(order, baseUrl = 'http://localhost:8080') {
     const client = getClient();
 
     if (!client) {
-        console.warn('⚠️ [Stripe] Keys not configured in .env. Returning simulated checkout.');
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error('Stripe is not configured in production.');
+        }
+        console.warn('⚠️ [Stripe] Keys not configured in .env. Returning simulated checkout (dev only).');
         return {
             success: true,
             isSimulation: true,
