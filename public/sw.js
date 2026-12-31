@@ -1,17 +1,20 @@
 /* ======================================================
    market.com — Service Worker (تشغيل سريع + عمل بدون إنترنت)
    ====================================================== */
-const CACHE_VERSION = 'market-v1';
+const CACHE_VERSION = 'market-v2';
 
 const APP_SHELL = [
   '/',
   '/index.html',
   '/order-success.html',
+  '/profile.html',
   '/css/styles.css',
+  '/css/profile.css',
   '/css/ltr.css',
   '/js/products.js',
   '/js/i18n.js',
   '/js/app.js',
+  '/js/profile.js',
   '/manifest.webmanifest',
   '/icons/icon-192.png',
   '/icons/icon-512.png'

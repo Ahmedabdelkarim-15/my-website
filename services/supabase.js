@@ -82,7 +82,10 @@ async function createOrder(orderData) {
         }
     }
 
-    // Fallback store
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('Supabase is not configured or unavailable in production.');
+    }
+    // Fallback store (development only)
     inMemoryOrders.set(formattedOrder.order_number, formattedOrder);
     return { success: true, order: formattedOrder, isMock: true };
 }
@@ -122,7 +125,10 @@ async function updateOrderStatus(orderNumber, status, paymentDetails = {}) {
         }
     }
 
-    // Fallback store
+    if (process.env.NODE_ENV === 'production') {
+        throw new Error('Supabase is not configured or unavailable in production.');
+    }
+    // Fallback store (development only)
     if (inMemoryOrders.has(orderNumber)) {
         const order = inMemoryOrders.get(orderNumber);
         Object.assign(order, updatePayload);
