@@ -9,6 +9,7 @@
     // ============================================================
     // Storage
     // ============================================================
+    const API_BASE = window.MARKET_API_BASE || '';
     const TOKEN_KEY = 'market_customer_token';
     const getToken = () => localStorage.getItem(TOKEN_KEY);
     const setToken = (t) => localStorage.setItem(TOKEN_KEY, t);
@@ -57,7 +58,7 @@
             body = opts.body;
         }
 
-        const res = await fetch(path, Object.assign({ method: opts.method || 'GET' }, opts, { headers, body }));
+        const res = await fetch(API_BASE + path, Object.assign({ method: opts.method || 'GET' }, opts, { headers, body }));
         let json = null;
         try { json = await res.json(); } catch (_) { /* ignore non-json */ }
         if (!res.ok) {
