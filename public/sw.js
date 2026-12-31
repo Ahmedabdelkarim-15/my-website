@@ -1,7 +1,9 @@
 /* ======================================================
-   market.com — Service Worker (تشغيل سريع + عمل بدون إنترنت)
+   market.com — Service Worker (تشغيل سريع + كاش آمن)
    ====================================================== */
-const CACHE_VERSION = 'market-v2';
+const CACHE_VERSION = 'market-v3';
+const RUNTIME_CACHE = 'market-runtime-v3';
+const MAX_RUNTIME_ENTRIES = 60;
 
 const APP_SHELL = [
   '/',
@@ -20,19 +22,30 @@ const APP_SHELL = [
   '/icons/icon-512.png'
 ];
 
+async function trimCache(cacheName, maxEntries) {
+  const cache = await caches.open(cacheName);
+  const keys = await cache.keys();
+  if (keys.length > maxEntries) {
+    const excess = keys.slice(0, keys.length - maxEntries);
+    await Promise.all(excess.map((k) => cache.delete(k)));
+  }
+}
+
 self.addEventListener('install', (event) => {
   event.waitUntil(
     caches.open(CACHE_VERSION)
-      .then((cache) => cache.addAll(APP_SHELL))
+      .then((cache) => Promise.allSettled(APP_SHELL.map((url) => cache.add(url))))
       .then(() => self.skipWaiting())
   );
 });
 
 self.addEventListener('activate', (event) => {
   event.waitUntil(
-    caches.keys().then((keys) =>
-      Promise.all(keys.filter((k) => k !== CACHE_VERSION).map((k) => caches.delete(k)))
-    ).then(() => self.clients.claim())
+    caches.keys()
+      .then((keys) => Promise.all(
+        keys.filter((k) => k !== CACHE_VERSION && k !== RUNTIME_CACHE).map((k) => caches.delete(k))
+      ))
+      .then(() => self.clients.claim())
   );
 });
 
@@ -42,16 +55,18 @@ self.addEventListener('fetch', (event) => {
 
   const url = new URL(req.url);
 
-  /* طلبات الـ API: الشبكة فقط، بدون كاش */
-  if (url.pathname.startsWith('/api/')) return;
+  /* لا تخزّن أبداً طلبات الـ API أو لوحة تحكم التاجر */
+  if (url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin')) return;
 
-  /* الصفحات: الشبكة أولاً مع fallback للكاش (تصفح بدون إنترنت) */
+  /* الصفحات: الشبكة أولاً، وتخزين الردود الناجحة فقط */
   if (req.mode === 'navigate') {
     event.respondWith(
       fetch(req)
         .then((res) => {
-          const copy = res.clone();
-          caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
+          if (res && res.ok && res.type === 'basic') {
+            const copy = res.clone();
+            caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
+          }
           return res;
         })
         .catch(() => caches.match(req).then((cached) => cached || caches.match('/index.html')))
@@ -59,19 +74,35 @@ self.addEventListener('fetch', (event) => {
     return;
   }
 
-  /* الملفات الثابتة والصور: الكاش أولاً مع تحديث في الخلفية */
-  event.respondWith(
-    caches.match(req).then((cached) => {
-      const network = fetch(req)
+  /* ملفات JS/CSS: الشبكة أولاً لمنع بقاء كود قديم بعد النشر */
+  if (/\.(js|css)$/i.test(url.pathname) && url.origin === self.location.origin) {
+    event.respondWith(
+      fetch(req)
         .then((res) => {
-          if (res && res.status === 200 && (url.origin === self.location.origin || res.type === 'cors')) {
+          if (res && res.ok) {
             const copy = res.clone();
             caches.open(CACHE_VERSION).then((c) => c.put(req, copy));
           }
           return res;
         })
-        .catch(() => cached);
-      return cached || network;
+        .catch(() => caches.match(req))
+    );
+    return;
+  }
+
+  /* الصور والأيقونات: الكاش أولاً مع حد أقصى لحجم الكاش */
+  event.respondWith(
+    caches.match(req).then((cached) => {
+      if (cached) return cached;
+      return fetch(req).then((res) => {
+        if (res && res.ok && (url.origin === self.location.origin || res.type === 'cors')) {
+          const copy = res.clone();
+          caches.open(RUNTIME_CACHE)
+            .then((c) => c.put(req, copy))
+            .then(() => trimCache(RUNTIME_CACHE, MAX_RUNTIME_ENTRIES));
+        }
+        return res;
+      });
     })
   );
 });
