@@ -68,36 +68,14 @@ CREATE INDEX IF NOT EXISTS idx_orders_created_at ON public.orders(created_at DES
 ALTER TABLE public.orders ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.admin_users ENABLE ROW LEVEL SECURITY;
 
--- Anonymous users (store customers) can INSERT new orders
-CREATE POLICY "Allow public insert on orders"
-    ON public.orders
-    FOR INSERT
-    TO anon, authenticated
-    WITH CHECK (true);
-
--- Anonymous users can SELECT their own order if they provide order_number and phone
-CREATE POLICY "Allow customer to track their order"
-    ON public.orders
-    FOR SELECT
-    TO anon, authenticated
-    USING (true);
-
--- Service Role (Backend Server) has full bypass to UPDATE, SELECT, DELETE
--- (Supabase service_role key automatically bypasses RLS, but we explicitly permit authenticated roles if needed)
-CREATE POLICY "Allow authenticated admin full access to orders"
-    ON public.orders
-    FOR ALL
-    TO authenticated
-    USING (true)
-    WITH CHECK (true);
-
--- Admin users table policy (service role or authenticated admin only)
-CREATE POLICY "Admin table restricted"
-    ON public.admin_users
-    FOR ALL
-    TO authenticated
-    USING (true)
-    WITH CHECK (true);
+-- Least-privilege RLS:
+-- All order reads/writes and admin authentication go through the Express backend
+-- using SUPABASE_SERVICE_ROLE_KEY (which bypasses RLS). No anon or generic
+-- authenticated policies are granted broad access to orders or admin_users.
+DROP POLICY IF EXISTS "Allow public insert on orders" ON public.orders;
+DROP POLICY IF EXISTS "Allow customer to track their order" ON public.orders;
+DROP POLICY IF EXISTS "Allow authenticated admin full access to orders" ON public.orders;
+DROP POLICY IF EXISTS "Admin table restricted" ON public.admin_users;
 
 -- No default administrator is seeded. Configure the required admin
 -- environment variables on the backend host before starting the server.
