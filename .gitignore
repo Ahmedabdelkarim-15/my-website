@@ -16,3 +16,8 @@ Thumbs.db
 
 # Mobile build artifacts
 mobile app/mobile-web/
+
+# Archives & mobile signing keys
+*.zip
+*.keystore
+*.jks
