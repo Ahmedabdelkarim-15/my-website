@@ -1,0 +1,11 @@
+node_modules
+.env
+.env.*
+.git
+.github
+.agents
+mobile app
+supabase
+tests
+*.zip
+*.log
