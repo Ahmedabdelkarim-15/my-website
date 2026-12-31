@@ -7,6 +7,7 @@ const axios = require('axios');
 const crypto = require('crypto');
 
 const PAYMOB_API_BASE = 'https://accept.paymob.com/api';
+const paymobHttp = axios.create({ baseURL: PAYMOB_API_BASE, timeout: 10000, headers: { 'Content-Type': 'application/json' } });
 
 /**
  * Check if Paymob is configured
