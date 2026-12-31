@@ -116,7 +116,10 @@ async function generatePaymentKey(authToken, paymobOrderId, order, paymentMethod
  */
 async function createCheckoutSession(order, paymentMethod = 'card') {
     if (!isConfigured()) {
-        console.warn('⚠️ [Paymob] Keys not configured. Returning simulated checkout session.');
+        if (process.env.NODE_ENV === 'production') {
+            throw new Error('Paymob is not configured in production.');
+        }
+        console.warn('⚠️ [Paymob] Keys not configured. Returning simulated checkout session (dev only).');
         return {
             success: true,
             isSimulation: true,
