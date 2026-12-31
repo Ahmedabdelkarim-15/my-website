@@ -20,7 +20,7 @@
 
   /* ─── إعدادات وثوابت المتجر ─── */
   const STORE_CONFIG = {
-    whatsappNumber: '201143950895',
+    whatsappNumber: '2010XXXXXXXX',
     storeName: 'market.com',
     currency: 'ج.م',
     deliveryArea: 'القاهرة والجيزة',
