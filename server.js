@@ -22,9 +22,17 @@ function requireEnvironment(name) {
 const ADMIN_USERNAME = requireEnvironment('ADMIN_USERNAME');
 const ADMIN_PASSWORD = requireEnvironment('ADMIN_PASSWORD');
 const JWT_SECRET = requireEnvironment('ADMIN_JWT_SECRET');
-if (ADMIN_PASSWORD.length < 12) {
-    throw new Error('ADMIN_PASSWORD must contain at least 12 characters');
+if (ADMIN_PASSWORD.length < 16) {
+    throw new Error('ADMIN_PASSWORD must contain at least 16 characters');
 }
+const CUSTOMER_JWT_SECRET = requireEnvironment('CUSTOMER_JWT_SECRET');
+if (CUSTOMER_JWT_SECRET.length < 32) {
+    throw new Error('CUSTOMER_JWT_SECRET must contain at least 32 characters');
+}
+if (CUSTOMER_JWT_SECRET === JWT_SECRET) {
+    throw new Error('CUSTOMER_JWT_SECRET must be distinct from ADMIN_JWT_SECRET');
+}
+const IS_PRODUCTION = process.env.NODE_ENV === 'production';
 if (JWT_SECRET.length < 32) {
     throw new Error('ADMIN_JWT_SECRET must contain at least 32 characters');
 }
@@ -33,6 +41,7 @@ const supabaseService = require('./services/supabase');
 const paymobService = require('./services/paymob');
 const stripeService = require('./services/stripe');
 const telegramService = require('./services/telegram');
+const catalogService = require('./services/catalog');
 
 const app = express();
 const PORT = process.env.PORT || 8080;
@@ -42,7 +51,7 @@ const allowedOrigins = (process.env.ALLOWED_ORIGINS || '').split(',').map(o => o
 app.use(cors({
     origin: (origin, callback) => {
         // Allow requests with no origin (mobile apps, curl, same-origin)
-        if (!origin || allowedOrigins.length === 0 || allowedOrigins.includes(origin)) {
+        if (!origin || (!IS_PRODUCTION && allowedOrigins.length === 0) || allowedOrigins.includes(origin)) {
             callback(null, true);
         } else {
             callback(new Error('Not allowed by CORS'));
@@ -172,19 +181,22 @@ app.get('/api/config', (req, res) => {
 // ====================================================================
 // Orders API: Create & Track
 // ====================================================================
-app.post('/api/orders', async (req, res) => {
+app.post('/api/orders', rateLimit(60000, 15), async (req, res) => {
     try {
-        const orderData = req.body;
-        if (!orderData || !orderData.items || orderData.items.length === 0) {
-            return res.status(400).json({ success: false, message: 'بيانات الطلب غير مكتملة أو السلة فارغة' });
-        }
+        const orderData = req.body || {};
+        const totals = catalogService.recomputeOrderTotals(orderData);
 
         // Generate unique order number: ORD-YYYYMMDD-XXXX
         const datePrefix = new Date().toISOString().slice(0, 10).replace(/-/g, '');
         const randomSuffix = Math.floor(1000 + Math.random() * 9000);
-        orderData.order_number = orderData.order_number || `ORD-${datePrefix}-${randomSuffix}`;
+        const safeOrder = {
+            ...orderData,
+            ...totals,
+            order_number: `ORD-${datePrefix}-${randomSuffix}`,
+            payment_status: 'pending'
+        };
 
-        const result = await supabaseService.createOrder(orderData);
+        const result = await supabaseService.createOrder(safeOrder);
 
         // If Cash on Delivery (COD), notify admin immediately
         if (orderData.payment_method === 'cod') {
@@ -198,7 +210,7 @@ app.post('/api/orders', async (req, res) => {
         });
     } catch (err) {
         console.error('❌ [API /orders] Error:', err);
-        res.status(500).json({ success: false, message: 'حدث خطأ أثناء تسجيل الطلب، يرجى المحاولة مرة أخرى' });
+        res.status(err.statusCode || 500).json({ success: false, message: err.statusCode === 400 ? err.message : 'حدث خطأ أثناء تسجيل الطلب، يرجى المحاولة مرة أخرى' });
     }
 });
 
@@ -208,9 +220,24 @@ app.get('/api/orders/:orderNumber', async (req, res) => {
         if (!order) {
             return res.status(404).json({ success: false, message: 'الطلب غير موجود' });
         }
+        let isAdmin = false;
+        const authHeader = req.headers.authorization;
+        if (authHeader && authHeader.startsWith('Bearer ')) {
+            try {
+                jwt.verify(authHeader.split(' ')[1], JWT_SECRET, { algorithms: ['HS256'] });
+                isAdmin = true;
+            } catch (_) { /* not a valid admin token */ }
+        }
+        if (!isAdmin) {
+            const providedPhone = String(req.query.phone || '').replace(/\D/g, '');
+            const orderPhone = String(order.customer_phone || '').replace(/\D/g, '');
+            if (!providedPhone || providedPhone !== orderPhone) {
+                return res.status(403).json({ success: false, message: 'يرجى تأكيد رقم الهاتف لعرض تفاصيل الطلب' });
+            }
+        }
         res.json({ success: true, order });
     } catch (err) {
-        res.status(500).json({ success: false, message: err.message });
+        res.status(500).json({ success: false, message: 'حدث خطأ أثناء جلب الطلب' });
     }
 });
 
@@ -224,9 +251,10 @@ app.post('/api/checkout/paymob', rateLimit(60000, 15), async (req, res) => {
             return res.status(400).json({ success: false, message: 'بيانات الطلب مطلوبة' });
         }
 
-        // Save initial order in Supabase
+        const totals = catalogService.recomputeOrderTotals(order);
         const dbResult = await supabaseService.createOrder({
             ...order,
+            ...totals,
             payment_gateway: 'paymob',
             payment_method: paymentSubtype || 'paymob_card',
             payment_status: 'pending'
@@ -240,7 +268,7 @@ app.post('/api/checkout/paymob', rateLimit(60000, 15), async (req, res) => {
         });
     } catch (err) {
         console.error('❌ [API /checkout/paymob] Error:', err);
-        res.status(500).json({ success: false, message: 'حدث خطأ أثناء معالجة عملية الدفع' });
+        res.status(err.statusCode || 500).json({ success: false, message: err.statusCode === 400 ? err.message : 'حدث خطأ أثناء معالجة عملية الدفع' });
     }
 });
 
@@ -253,9 +281,10 @@ app.post('/api/checkout/stripe', rateLimit(60000, 15), async (req, res) => {
 
         const baseUrl = `${req.protocol}://${req.get('host')}`;
 
-        // Save initial order in Supabase
+        const totals = catalogService.recomputeOrderTotals(order);
         const dbResult = await supabaseService.createOrder({
             ...order,
+            ...totals,
             payment_gateway: 'stripe',
             payment_method: 'stripe',
             payment_status: 'pending'
@@ -269,7 +298,7 @@ app.post('/api/checkout/stripe', rateLimit(60000, 15), async (req, res) => {
         });
     } catch (err) {
         console.error('❌ [API /checkout/stripe] Error:', err);
-        res.status(500).json({ success: false, message: 'حدث خطأ أثناء معالجة عملية الدفع' });
+        res.status(err.statusCode || 500).json({ success: false, message: err.statusCode === 400 ? err.message : 'حدث خطأ أثناء معالجة عملية الدفع' });
     }
 });
 
@@ -397,10 +426,14 @@ app.get('/api/admin/stats', requireAdmin, async (req, res) => {
     }
 });
 
+const VALID_ORDER_STATUSES = ['pending', 'paid', 'failed', 'refunded'];
 app.patch('/api/admin/orders/:orderNumber', requireAdmin, async (req, res) => {
     try {
-        const { status } = req.body;
+        const { status } = req.body || {};
         const { orderNumber } = req.params;
+        if (!VALID_ORDER_STATUSES.includes(status)) {
+            return res.status(400).json({ success: false, message: 'حالة الطلب غير صالحة' });
+        }
 
         const result = await supabaseService.updateOrderStatus(orderNumber, status);
         res.json({ success: true, order: result.order });
@@ -415,9 +448,7 @@ app.patch('/api/admin/orders/:orderNumber', requireAdmin, async (req, res) => {
 const customerService     = require('./services/customer');
 const customerNotify      = require('./services/notifications');
 
-const CUSTOMER_JWT_SECRET = (process.env.CUSTOMER_JWT_SECRET && process.env.CUSTOMER_JWT_SECRET.length >= 32)
-    ? process.env.CUSTOMER_JWT_SECRET
-    : (process.env.ADMIN_JWT_SECRET || 'fallback_dev_only_customer_jwt_secret_change_me_now_1234567890');
+// CUSTOMER_JWT_SECRET is validated strictly at startup (no fallback allowed).
 
 function isValidEmail(s)   { return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(s).trim()); }
 function isValidPhone(s)   { return /^[\d+\s\-()]{8,20}$/.test(String(s).trim()); }
