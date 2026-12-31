@@ -109,4 +109,14 @@ function recomputeOrderTotals(orderData = {}) {
     };
 }
 
-module.exports = { recomputeOrderTotals };
+function listCatalogProducts() {
+    const { productsById } = loadCatalog();
+    return Array.from(productsById.values());
+}
+
+function listPromoCodes() {
+    const { promoCodes } = loadCatalog();
+    return promoCodes;
+}
+
+module.exports = { recomputeOrderTotals, listCatalogProducts, listPromoCodes };
